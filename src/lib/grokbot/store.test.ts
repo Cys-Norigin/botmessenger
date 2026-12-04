@@ -17,12 +17,13 @@ import {
 } from "./store.server.ts";
 import { notifyBotWake, waitForBotWake } from "./wake.server.ts";
 
-test("verifyAdminToken enforces GROKBOT_ADMIN_TOKEN when set and allows open-dev when unset", () => {
+test("verifyAdminToken fails closed when GROKBOT_ADMIN_TOKEN is unset and matches only the configured token", () => {
   const prev = process.env.GROKBOT_ADMIN_TOKEN;
   try {
     delete process.env.GROKBOT_ADMIN_TOKEN;
-    assert.equal(verifyAdminToken(undefined), true);
-    assert.equal(verifyAdminToken(""), true);
+    assert.equal(verifyAdminToken(undefined), false);
+    assert.equal(verifyAdminToken(""), false);
+    assert.equal(verifyAdminToken("anything"), false);
 
     process.env.GROKBOT_ADMIN_TOKEN = "super-secret-admin-key";
     assert.equal(verifyAdminToken(undefined), false);

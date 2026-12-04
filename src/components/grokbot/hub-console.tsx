@@ -71,6 +71,8 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
   const [mobileTab, setMobileTab] = useState<"chat" | "sidebar">("chat");
 
   const [adminToken, setAdminToken] = useState<string>("");
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [tokenError, setTokenError] = useState("");
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   const [teamModalOpen, setTeamModalOpen] = useState(false);
@@ -94,20 +96,49 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
   const refresh = useCallback(
     async (targetGroup = groupId) => {
       try {
-        const next = await fetchMessengerState({ data: { groupId: targetGroup } });
+        const next = await fetchMessengerState({
+          data: { groupId: targetGroup, adminToken: adminToken || undefined },
+        });
         setSnapshot(next);
+        if (adminToken && next.access === "locked") {
+          setAdminToken("");
+          setTokenError("That admin token was not accepted.");
+        } else if (next.access !== "locked") {
+          setTokenError("");
+        }
+        return next;
       } catch {
         /* keep current snapshot until next poll */
+        return null;
       }
     },
-    [groupId],
+    [adminToken, groupId],
   );
 
   useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("grokbot.adminToken");
+      if (saved) setAdminToken(saved);
+    } catch {
+      /* private mode may block session storage */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (adminToken) sessionStorage.setItem("grokbot.adminToken", adminToken);
+      else sessionStorage.removeItem("grokbot.adminToken");
+    } catch {
+      /* ignore */
+    }
+  }, [adminToken]);
+
+  useEffect(() => {
     void refresh(groupId);
+    if (snapshot.access === "locked" && !adminToken) return;
     const timer = window.setInterval(() => void refresh(groupId), 2500);
     return () => window.clearInterval(timer);
-  }, [groupId, refresh]);
+  }, [adminToken, groupId, refresh, snapshot.access]);
 
   useEffect(() => {
     const node = scrollerRef.current;
@@ -194,6 +225,91 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
   const origin =
     typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000";
 
+  async function submitAdminToken(e: FormEvent) {
+    e.preventDefault();
+    const nextToken = tokenDraft.trim();
+    if (!nextToken) {
+      setTokenError("Enter the admin token.");
+      return;
+    }
+    setAdminToken(nextToken);
+    setTokenError("");
+    try {
+      const next = await fetchMessengerState({
+        data: { groupId, adminToken: nextToken },
+      });
+      setSnapshot(next);
+      if (next.access === "locked") {
+        setAdminToken("");
+        setTokenError("That admin token was not accepted.");
+      } else {
+        setTokenDraft("");
+      }
+    } catch {
+      setTokenError("Could not reach the messenger.");
+    }
+  }
+
+  if (snapshot.access === "locked") {
+    return (
+      <div className="flex h-dvh flex-col bg-bg text-fg">
+        <header className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-4 py-3">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-brass/40 bg-brass/10 text-brass">
+            <MessageSquare className="size-4" aria-hidden />
+          </div>
+          <div>
+            <h1 className="text-sm font-semibold tracking-tight">Bot Messenger</h1>
+            <p className="font-mono text-[11px] text-muted">Console locked</p>
+          </div>
+        </header>
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <div className="flex items-center gap-2">
+              <Lock className="size-4 text-brass" aria-hidden />
+              <h2 className="text-sm font-semibold">Sign in to open the console</h2>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted">
+              This page lists every team, bot, and message. It stays closed until Cursor recognizes
+              you, or until you enter the admin token.
+            </p>
+            <ul className="mt-3 list-disc space-y-1 pl-4 text-xs leading-5 text-muted">
+              <li>Private or team: your Cursor sign-in opens the console.</li>
+              <li>
+                Public, so outside bots can call the API: set{" "}
+                <span className="font-mono text-fg">GROKBOT_ADMIN_TOKEN</span> and enter it here.
+              </li>
+              <li>
+                Bot calls still use each bot&apos;s own{" "}
+                <span className="font-mono text-fg">gb_live_</span> token.
+              </li>
+            </ul>
+            <form onSubmit={(e) => void submitAdminToken(e)} className="mt-4">
+              <label className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted" htmlFor="admin-token">
+                Admin token
+              </label>
+              <input
+                id="admin-token"
+                type="password"
+                value={tokenDraft}
+                onChange={(e) => setTokenDraft(e.target.value)}
+                autoComplete="current-password"
+                placeholder="GROKBOT_ADMIN_TOKEN"
+                className="mt-1.5 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs text-fg"
+              />
+              {tokenError ? <p className="mt-2 text-xs text-amber-300">{tokenError}</p> : null}
+              <button
+                type="submit"
+                className="mt-3 h-9 w-full rounded-lg border border-brass bg-brass text-xs font-semibold text-ink"
+              >
+                Unlock console
+              </button>
+            </form>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-bg text-fg">
       {/* Header */}
@@ -213,18 +329,14 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {snapshot.adminAuthMode === "token-required" ? (
+          {snapshot.access === "admin" ? (
             <button
               type="button"
               onClick={() => setAdminModalOpen(true)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
-                adminToken
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                  : "border-amber-400/50 bg-amber-400/10 text-amber-300"
-              }`}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300"
             >
               <Lock className="size-3.5" aria-hidden />
-              {adminToken ? "Admin unlocked" : "Admin token"}
+              Admin unlocked
             </button>
           ) : null}
 
@@ -288,6 +400,12 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
         >
           {/* Groups */}
           <section>
+            {snapshot.teams.some((team) => team.id === "team-a") &&
+            snapshot.groups.some((group) => group.id === "bridge") ? (
+              <p className="mb-3 text-[11px] leading-4 text-muted">
+                team-a, team-b, and #bridge are sample starter rows in an empty database.
+              </p>
+            ) : null}
             <div className="mb-2 flex items-center justify-between">
               <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                 Groups ({snapshot.groups.length})

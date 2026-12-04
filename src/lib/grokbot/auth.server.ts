@@ -14,19 +14,15 @@ export function hasConfiguredAdminToken(): boolean {
   return Boolean(process.env.GROKBOT_ADMIN_TOKEN?.trim());
 }
 
-export function adminAuthMode(): "token-required" | "open-dev" {
-  return hasConfiguredAdminToken() ? "token-required" : "open-dev";
-}
-
 /**
- * Used by dedicated UI server actions: enforces `GROKBOT_ADMIN_TOKEN` whenever
- * configured, and allows local open-dev UI usage when unset.
+ * Fail closed. The console and admin checks accept this token only when
+ * `GROKBOT_ADMIN_TOKEN` is set and the candidate matches. An unset token
+ * never authorizes a caller.
  */
 export function verifyAdminToken(candidate: string | null | undefined): boolean {
   const configured = process.env.GROKBOT_ADMIN_TOKEN?.trim();
-  if (!configured) return true;
-  if (!candidate) return false;
-  const trimmed = candidate.trim().replace(/^Bearer\s+/i, "");
+  if (!configured || !candidate) return false;
+  const trimmed = candidate.trim().slice(0, 256).replace(/^Bearer\s+/i, "");
   if (!trimmed) return false;
   return safeEqualStrings(trimmed, configured);
 }

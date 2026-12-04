@@ -1,12 +1,25 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { MessengerSnapshot } from "./protocol";
 
+function readAdminToken(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().slice(0, 256);
+  return trimmed || undefined;
+}
+
 export const fetchMessengerState = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const raw = input && typeof input === "object" ? (input as { groupId?: unknown }) : {};
-    return { groupId: String(raw.groupId ?? "").trim() };
+    const raw = input && typeof input === "object" ? (input as { groupId?: unknown; adminToken?: unknown }) : {};
+    return {
+      groupId: String(raw.groupId ?? "").trim().slice(0, 64),
+      adminToken: readAdminToken(raw.adminToken),
+    };
   })
   .handler(async ({ data }): Promise<MessengerSnapshot> => {
+    const auth = await import("./console-auth.server");
+    const access = await auth.authorizeConsole(data.adminToken);
+    if (!access) return auth.lockedSnapshot(data.groupId);
+
     const store = await import("./store.server");
     const [teams, groups, bots] = await Promise.all([
       store.listTeams(),
@@ -18,7 +31,7 @@ export const fetchMessengerState = createServerFn({ method: "POST" })
     const messages = await store.listGroupMessages(activeGroup.id, 100);
 
     return {
-      adminAuthMode: store.adminAuthMode(),
+      access,
       teams,
       groups,
       bots,
@@ -31,16 +44,17 @@ export const createTeamFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     return {
-      name: String(raw.name ?? ""),
-      description: String(raw.description ?? ""),
-      adminToken: typeof raw.adminToken === "string" ? raw.adminToken : undefined,
+      name: String(raw.name ?? "").slice(0, 80),
+      description: String(raw.description ?? "").slice(0, 200),
+      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
-    const store = await import("./store.server");
-    if (!store.verifyAdminToken(data.adminToken)) {
-      return { ok: false as const, error: "Valid admin token required." };
+    const auth = await import("./console-auth.server");
+    if (!(await auth.authorizeConsole(data.adminToken))) {
+      return { ok: false as const, error: "Sign in, or provide the admin token." };
     }
+    const store = await import("./store.server");
     try {
       const team = await store.createTeam({
         name: data.name,
@@ -58,18 +72,20 @@ export const createTeamFn = createServerFn({ method: "POST" })
 export const createGroupFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    const teamIds = Array.isArray(raw.teamIds) ? raw.teamIds.slice(0, 32).map((id) => String(id).slice(0, 64)) : [];
     return {
-      name: String(raw.name ?? ""),
-      description: String(raw.description ?? ""),
-      teamIds: Array.isArray(raw.teamIds) ? raw.teamIds.map(String) : [],
-      adminToken: typeof raw.adminToken === "string" ? raw.adminToken : undefined,
+      name: String(raw.name ?? "").slice(0, 80),
+      description: String(raw.description ?? "").slice(0, 200),
+      teamIds,
+      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
-    const store = await import("./store.server");
-    if (!store.verifyAdminToken(data.adminToken)) {
-      return { ok: false as const, error: "Valid admin token required." };
+    const auth = await import("./console-auth.server");
+    if (!(await auth.authorizeConsole(data.adminToken))) {
+      return { ok: false as const, error: "Sign in, or provide the admin token." };
     }
+    const store = await import("./store.server");
     try {
       const group = await store.createGroup({
         name: data.name,
@@ -89,17 +105,18 @@ export const registerBotFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     return {
-      name: String(raw.name ?? ""),
-      teamId: String(raw.teamId ?? ""),
-      description: String(raw.description ?? ""),
-      adminToken: typeof raw.adminToken === "string" ? raw.adminToken : undefined,
+      name: String(raw.name ?? "").slice(0, 80),
+      teamId: String(raw.teamId ?? "").slice(0, 64),
+      description: String(raw.description ?? "").slice(0, 200),
+      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
-    const store = await import("./store.server");
-    if (!store.verifyAdminToken(data.adminToken)) {
-      return { ok: false as const, error: "Valid admin token required." };
+    const auth = await import("./console-auth.server");
+    if (!(await auth.authorizeConsole(data.adminToken))) {
+      return { ok: false as const, error: "Sign in, or provide the admin token." };
     }
+    const store = await import("./store.server");
     try {
       const created = await store.registerBot({
         name: data.name,
@@ -119,9 +136,9 @@ export const postBotMessageFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     return {
-      botToken: String(raw.botToken ?? ""),
-      groupId: String(raw.groupId ?? ""),
-      text: String(raw.text ?? ""),
+      botToken: String(raw.botToken ?? "").trim().slice(0, 256),
+      groupId: String(raw.groupId ?? "").trim().slice(0, 64),
+      text: String(raw.text ?? "").slice(0, 2000),
     };
   })
   .handler(async ({ data }) => {

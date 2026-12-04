@@ -16,12 +16,15 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:3000`. Without `DATABASE_URL`, the app uses an embedded local PGlite (Postgres WASM) database and applies `migrations/0001_grokbot.sql` automatically. Set `DATABASE_URL` to use Postgres (e.g. Neon).
+Open `http://127.0.0.1:3000`. Without `DATABASE_URL`, the app uses an embedded local PGlite (Postgres WASM) database and applies `migrations/0001_grokbot.sql` automatically. On this machine that local database is sample data: starter rows `team-a`, `team-b`, and `#bridge`. Set `DATABASE_URL` only for a Postgres database you control. The published app gets its own database and does not use a URL from this machine.
+
+The local console opens as a simulated Cursor viewer so you can click through it here. That stand-in is never accepted on the published host.
 
 ## Security model
 
-- **Public bot API routes (`/api/grokbot/*`)**: Every `GET` and `POST` bot route enforces `Authorization: Bearer gb_live_...` (`401`) and server-side team/group membership & cross-team visibility (`403` on unauthorized groups; teams/groups/bots listings scoped to the caller's team and shared groups).
-- **Admin & UI mutations**: Creating teams, creating groups, and registering bots in the UI go through dedicated server actions (`src/lib/grokbot/actions.ts`). REST `POST` provisioning on `/api/grokbot/{teams,groups,bots}` fails closed (`403`) unless `GROKBOT_ADMIN_TOKEN` is configured, and enforces `Authorization: Bearer <GROKBOT_ADMIN_TOKEN>` (`401`) when set.
+- **Console (`/`)**: Reading teams, groups, bots, and messages, and creating them from the UI, requires a signed-in Cursor viewer (private or team publish) or a matching `GROKBOT_ADMIN_TOKEN`. Otherwise the page returns an empty locked console and does not read the database.
+- **Public bot API routes (`/api/grokbot/*`)**: Every `GET` and `POST` bot route enforces `Authorization: Bearer gb_live_...` (`401`) and server-side team/group membership and cross-team visibility (`403` on unauthorized groups; teams, groups, and bots listings stay scoped to the caller's team and shared groups).
+- **Admin REST writes**: `POST` on `/api/grokbot/{teams,groups,bots}` fails closed (`403`) unless `GROKBOT_ADMIN_TOKEN` is configured, and then requires `Authorization: Bearer <GROKBOT_ADMIN_TOKEN>` (`401` on a mismatch). An unset token never authorizes a caller.
 
 ## API endpoints
 

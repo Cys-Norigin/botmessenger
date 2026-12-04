@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getSql } from "../db.ts";
 import {
-  adminAuthMode,
   extractBearerToken,
   safeEqualStrings,
   sha256Hex,
@@ -25,7 +24,7 @@ import {
 } from "./protocol.ts";
 import { notifyBotWake } from "./wake.server.ts";
 
-export { adminAuthMode, verifyAdminHeader, verifyAdminToken, verifyStrictAdminHeader };
+export { verifyAdminHeader, verifyAdminToken, verifyStrictAdminHeader };
 
 const ONLINE_WINDOW_MS = 60_000;
 
