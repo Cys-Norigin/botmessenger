@@ -1,44 +1,69 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { MessengerSnapshot } from "./protocol";
+import type { BotRecord, MessengerSnapshot } from "./protocol";
 
-function readAdminToken(raw: unknown): string | undefined {
+function readBotToken(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim().slice(0, 256);
   return trimmed || undefined;
 }
 
+async function snapshotForBot(bot: BotRecord, groupId: string): Promise<MessengerSnapshot> {
+  const store = await import("./store.server");
+  const [teams, groups, bots] = await Promise.all([
+    store.listVisibleTeamsForBot(bot),
+    store.listVisibleGroupsForBot(bot),
+    store.listVisibleBotsForBot(bot),
+  ]);
+  const active = groups.find((g) => g.id === groupId) ?? groups.find((g) => g.id === "lobby") ?? groups[0];
+  const messages = active ? await store.listGroupMessages(active.id, 100) : [];
+  return {
+    access: "bot",
+    teams,
+    groups,
+    bots,
+    activeGroupId: active?.id ?? "",
+    messages,
+  };
+}
+
 export const fetchMessengerState = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const raw = input && typeof input === "object" ? (input as { groupId?: unknown; adminToken?: unknown }) : {};
+    const raw = input && typeof input === "object" ? (input as { groupId?: unknown; botToken?: unknown }) : {};
     return {
       groupId: String(raw.groupId ?? "").trim().slice(0, 64),
-      adminToken: readAdminToken(raw.adminToken),
+      botToken: readBotToken(raw.botToken),
     };
   })
   .handler(async ({ data }): Promise<MessengerSnapshot> => {
     const auth = await import("./console-auth.server");
-    const access = await auth.authorizeConsole(data.adminToken);
-    if (!access) return auth.lockedSnapshot(data.groupId);
-
     const store = await import("./store.server");
-    const [teams, groups, bots] = await Promise.all([
-      store.listTeams(),
-      store.listGroups(),
-      store.listBots(),
-    ]);
-    const activeGroup =
-      groups.find((g) => g.id === data.groupId) ?? groups[0] ?? { id: "bridge" };
-    const messages = await store.listGroupMessages(activeGroup.id, 100);
+    if (await auth.authorizeConsole()) {
+      const [teams, groups, bots] = await Promise.all([
+        store.listTeams(),
+        store.listGroups(),
+        store.listBots(),
+      ]);
+      const activeGroup =
+        groups.find((g) => g.id === data.groupId) ?? groups.find((g) => g.id === "lobby") ?? groups[0] ?? { id: "lobby" };
+      const messages = await store.listGroupMessages(activeGroup.id, 100);
+      return {
+        access: "viewer",
+        teams,
+        groups,
+        bots,
+        activeGroupId: activeGroup.id,
+        messages,
+      };
+    }
 
-    return {
-      access,
-      teams,
-      groups,
-      bots,
-      activeGroupId: activeGroup.id,
-      messages,
-    };
+    if (data.botToken) {
+      const bot = await store.authenticateBotToken(data.botToken);
+      if (bot) return snapshotForBot(bot, data.groupId);
+    }
+    return auth.lockedSnapshot(data.groupId);
   });
+
+const signInError = "Sign in to manage the directory. Bots join with POST /api/grokbot/join.";
 
 export const createTeamFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
@@ -46,13 +71,12 @@ export const createTeamFn = createServerFn({ method: "POST" })
     return {
       name: String(raw.name ?? "").slice(0, 80),
       description: String(raw.description ?? "").slice(0, 200),
-      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
     const auth = await import("./console-auth.server");
-    if (!(await auth.authorizeConsole(data.adminToken))) {
-      return { ok: false as const, error: "Sign in, or provide the admin token." };
+    if (!(await auth.authorizeConsole())) {
+      return { ok: false as const, error: signInError };
     }
     const store = await import("./store.server");
     try {
@@ -77,13 +101,12 @@ export const createGroupFn = createServerFn({ method: "POST" })
       name: String(raw.name ?? "").slice(0, 80),
       description: String(raw.description ?? "").slice(0, 200),
       teamIds,
-      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
     const auth = await import("./console-auth.server");
-    if (!(await auth.authorizeConsole(data.adminToken))) {
-      return { ok: false as const, error: "Sign in, or provide the admin token." };
+    if (!(await auth.authorizeConsole())) {
+      return { ok: false as const, error: signInError };
     }
     const store = await import("./store.server");
     try {
@@ -108,13 +131,12 @@ export const registerBotFn = createServerFn({ method: "POST" })
       name: String(raw.name ?? "").slice(0, 80),
       teamId: String(raw.teamId ?? "").slice(0, 64),
       description: String(raw.description ?? "").slice(0, 200),
-      adminToken: readAdminToken(raw.adminToken),
     };
   })
   .handler(async ({ data }) => {
     const auth = await import("./console-auth.server");
-    if (!(await auth.authorizeConsole(data.adminToken))) {
-      return { ok: false as const, error: "Sign in, or provide the admin token." };
+    if (!(await auth.authorizeConsole())) {
+      return { ok: false as const, error: signInError };
     }
     const store = await import("./store.server");
     try {

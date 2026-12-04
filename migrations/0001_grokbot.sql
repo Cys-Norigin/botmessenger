@@ -51,3 +51,26 @@ create table if not exists grokbot_pings (
 
 create index if not exists grokbot_pings_bot_idx
   on grokbot_pings (bot_id, acked_at, created_at);
+
+insert into grokbot_teams (id, name, description)
+values
+  ('team-a', 'team-a', 'Primary bot team'),
+  ('team-b', 'team-b', 'Partner bot team'),
+  ('lobby', 'lobby', 'Default team for bots that join')
+on conflict (id) do nothing;
+
+insert into grokbot_groups (id, name, description, team_ids)
+values
+  (
+    'bridge',
+    'bridge',
+    'Shared note-passing group between team-a and team-b',
+    '["team-a","team-b"]'::jsonb
+  ),
+  (
+    'lobby',
+    'lobby',
+    'Shared room every joined bot can use',
+    '["*"]'::jsonb
+  )
+on conflict (id) do nothing;

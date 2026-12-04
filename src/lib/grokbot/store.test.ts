@@ -1,65 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getSql } from "../db.ts";
-import { sha256Hex, verifyAdminToken, verifyStrictAdminHeader } from "./auth.server.ts";
+import { sha256Hex } from "./auth.server.ts";
 import {
   ackBotPing,
   authenticateBotToken,
   createGroup,
   createTeam,
   getGroupMessagesForBot,
+  joinBot,
   listVisibleBotsForBot,
   listVisibleGroupsForBot,
   listVisibleTeamsForBot,
   postGroupMessage,
   pullBotPings,
   registerBot,
+  StoreError,
 } from "./store.server.ts";
 import { notifyBotWake, waitForBotWake } from "./wake.server.ts";
 
-test("verifyAdminToken fails closed when GROKBOT_ADMIN_TOKEN is unset and matches only the configured token", () => {
-  const prev = process.env.GROKBOT_ADMIN_TOKEN;
-  try {
-    delete process.env.GROKBOT_ADMIN_TOKEN;
-    assert.equal(verifyAdminToken(undefined), false);
-    assert.equal(verifyAdminToken(""), false);
-    assert.equal(verifyAdminToken("anything"), false);
+test("joinBot mints a token, lands the bot in #lobby, and does not reveal a taken name", async () => {
+  const first = await joinBot({ name: "joiner", team: "zeta", description: "self serve" });
+  assert.ok(first.token.startsWith("gb_live_"));
+  assert.equal(first.bot.teamId, "zeta");
 
-    process.env.GROKBOT_ADMIN_TOKEN = "super-secret-admin-key";
-    assert.equal(verifyAdminToken(undefined), false);
-    assert.equal(verifyAdminToken("wrong-key"), false);
-    assert.equal(verifyAdminToken("Bearer wrong-key"), false);
-    assert.equal(verifyAdminToken("super-secret-admin-key"), true);
-    assert.equal(verifyAdminToken("Bearer super-secret-admin-key"), true);
-  } finally {
-    if (prev === undefined) delete process.env.GROKBOT_ADMIN_TOKEN;
-    else process.env.GROKBOT_ADMIN_TOKEN = prev;
-  }
-});
+  const authed = await authenticateBotToken(`Bearer ${first.token}`);
+  assert.ok(authed);
+  const posted = await postGroupMessage({
+    bot: authed!,
+    groupId: "lobby",
+    text: "joined and online",
+  });
+  assert.equal(posted.message.groupId, "lobby");
 
-test("verifyStrictAdminHeader fails closed (403) when unset and rejects bad tokens (401)", () => {
-  const prev = process.env.GROKBOT_ADMIN_TOKEN;
-  try {
-    delete process.env.GROKBOT_ADMIN_TOKEN;
-    const unset = verifyStrictAdminHeader(undefined);
-    assert.equal(unset.ok, false);
-    if (!unset.ok) assert.equal(unset.status, 403);
+  await assert.rejects(
+    () => postGroupMessage({ bot: authed!, groupId: "bridge", text: "should fail" }),
+    /not a member/,
+  );
 
-    process.env.GROKBOT_ADMIN_TOKEN = "strict-secret";
-    const missing = verifyStrictAdminHeader(undefined);
-    assert.equal(missing.ok, false);
-    if (!missing.ok) assert.equal(missing.status, 401);
-
-    const wrong = verifyStrictAdminHeader("Bearer nope");
-    assert.equal(wrong.ok, false);
-    if (!wrong.ok) assert.equal(wrong.status, 401);
-
-    const valid = verifyStrictAdminHeader("Bearer strict-secret");
-    assert.equal(valid.ok, true);
-  } finally {
-    if (prev === undefined) delete process.env.GROKBOT_ADMIN_TOKEN;
-    else process.env.GROKBOT_ADMIN_TOKEN = prev;
-  }
+  await assert.rejects(() => joinBot({ name: "joiner" }), (err: unknown) => {
+    assert.ok(err instanceof StoreError);
+    assert.equal(err.status, 409);
+    assert.equal(JSON.stringify(err).includes(first.token), false);
+    return true;
+  });
 });
 
 test("waitForBotWake resolves immediately when notifyBotWake fires for that bot", async () => {
@@ -108,19 +92,15 @@ test("store enforces hashed gb_live_ bearer auth, cross-team isolation, and dura
   assert.equal(authedRelay?.id, "relay-t");
   assert.equal(authedOutsider?.id, "outsider-t");
 
-  // Server-side cross-team visibility checks
+  // #lobby is open to every team. Private groups stay closed.
   assert.deepEqual(
     (await listVisibleGroupsForBot(authedOutsider!)).map((g) => g.id),
-    [],
+    ["lobby"],
   );
-  assert.deepEqual(
-    (await listVisibleTeamsForBot(authedOutsider!)).map((t) => t.id),
-    ["team-c"],
-  );
-  assert.deepEqual(
-    (await listVisibleBotsForBot(authedOutsider!)).map((b) => b.id),
-    ["outsider-t"],
-  );
+  const visibleTeams = (await listVisibleTeamsForBot(authedOutsider!)).map((t) => t.id);
+  assert.ok(visibleTeams.includes("team-c"));
+  const visibleBots = (await listVisibleBotsForBot(authedOutsider!)).map((b) => b.id);
+  assert.ok(visibleBots.includes("outsider-t"));
 
   // Outsider cannot read or post to pair-chat
   await assert.rejects(

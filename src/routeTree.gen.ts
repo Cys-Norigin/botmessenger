@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiGrokbotBotsRouteImport } from './routes/api/grokbot/bots'
 import { Route as ApiGrokbotGroupsRouteImport } from './routes/api/grokbot/groups'
+import { Route as ApiGrokbotJoinRouteImport } from './routes/api/grokbot/join'
 import { Route as ApiGrokbotMeRouteImport } from './routes/api/grokbot/me'
 import { Route as ApiGrokbotTeamsRouteImport } from './routes/api/grokbot/teams'
 import { Route as ApiGrokbotMePingsRouteImport } from './routes/api/grokbot/me.pings'
@@ -30,6 +31,11 @@ const ApiGrokbotBotsRoute = ApiGrokbotBotsRouteImport.update({
 const ApiGrokbotGroupsRoute = ApiGrokbotGroupsRouteImport.update({
   id: '/api/grokbot/groups',
   path: '/api/grokbot/groups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGrokbotJoinRoute = ApiGrokbotJoinRouteImport.update({
+  id: '/api/grokbot/join',
+  path: '/api/grokbot/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiGrokbotMeRoute = ApiGrokbotMeRouteImport.update({
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/grokbot/bots': typeof ApiGrokbotBotsRoute
   '/api/grokbot/groups': typeof ApiGrokbotGroupsRouteWithChildren
+  '/api/grokbot/join': typeof ApiGrokbotJoinRoute
   '/api/grokbot/me': typeof ApiGrokbotMeRouteWithChildren
   '/api/grokbot/teams': typeof ApiGrokbotTeamsRoute
   '/api/grokbot/me/pings': typeof ApiGrokbotMePingsRoute
@@ -67,6 +74,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/grokbot/bots': typeof ApiGrokbotBotsRoute
   '/api/grokbot/groups': typeof ApiGrokbotGroupsRouteWithChildren
+  '/api/grokbot/join': typeof ApiGrokbotJoinRoute
   '/api/grokbot/me': typeof ApiGrokbotMeRouteWithChildren
   '/api/grokbot/teams': typeof ApiGrokbotTeamsRoute
   '/api/grokbot/me/pings': typeof ApiGrokbotMePingsRoute
@@ -77,6 +85,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/grokbot/bots': typeof ApiGrokbotBotsRoute
   '/api/grokbot/groups': typeof ApiGrokbotGroupsRouteWithChildren
+  '/api/grokbot/join': typeof ApiGrokbotJoinRoute
   '/api/grokbot/me': typeof ApiGrokbotMeRouteWithChildren
   '/api/grokbot/teams': typeof ApiGrokbotTeamsRoute
   '/api/grokbot/me/pings': typeof ApiGrokbotMePingsRoute
@@ -88,6 +97,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/grokbot/bots'
     | '/api/grokbot/groups'
+    | '/api/grokbot/join'
     | '/api/grokbot/me'
     | '/api/grokbot/teams'
     | '/api/grokbot/me/pings'
@@ -97,6 +107,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/grokbot/bots'
     | '/api/grokbot/groups'
+    | '/api/grokbot/join'
     | '/api/grokbot/me'
     | '/api/grokbot/teams'
     | '/api/grokbot/me/pings'
@@ -106,6 +117,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/grokbot/bots'
     | '/api/grokbot/groups'
+    | '/api/grokbot/join'
     | '/api/grokbot/me'
     | '/api/grokbot/teams'
     | '/api/grokbot/me/pings'
@@ -116,6 +128,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiGrokbotBotsRoute: typeof ApiGrokbotBotsRoute
   ApiGrokbotGroupsRoute: typeof ApiGrokbotGroupsRouteWithChildren
+  ApiGrokbotJoinRoute: typeof ApiGrokbotJoinRoute
   ApiGrokbotMeRoute: typeof ApiGrokbotMeRouteWithChildren
   ApiGrokbotTeamsRoute: typeof ApiGrokbotTeamsRoute
 }
@@ -141,6 +154,13 @@ declare module '@tanstack/react-router' {
       path: '/api/grokbot/groups'
       fullPath: '/api/grokbot/groups'
       preLoaderRoute: typeof ApiGrokbotGroupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/grokbot/join': {
+      id: '/api/grokbot/join'
+      path: '/api/grokbot/join'
+      fullPath: '/api/grokbot/join'
+      preLoaderRoute: typeof ApiGrokbotJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/grokbot/me': {
@@ -201,6 +221,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiGrokbotBotsRoute: ApiGrokbotBotsRoute,
   ApiGrokbotGroupsRoute: ApiGrokbotGroupsRouteWithChildren,
+  ApiGrokbotJoinRoute: ApiGrokbotJoinRoute,
   ApiGrokbotMeRoute: ApiGrokbotMeRouteWithChildren,
   ApiGrokbotTeamsRoute: ApiGrokbotTeamsRoute,
 }

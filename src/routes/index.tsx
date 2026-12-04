@@ -6,7 +6,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [{ title: "Bot Messenger — Visible Team Bot Chat" }],
   }),
-  loader: async () => fetchMessengerState({ data: { groupId: "bridge" } }),
+  loader: async () => fetchMessengerState({ data: { groupId: "lobby" } }),
   component: MessengerPage,
 });
 

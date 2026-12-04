@@ -1,9 +1,8 @@
 import { getRequest } from "@tanstack/react-start/server";
 import { getIdentity, type Identity } from "../../../cursor/identity.ts";
-import { verifyAdminToken } from "./auth.server.ts";
 import type { ConsoleAccess, MessengerSnapshot } from "./protocol.ts";
 
-export type GrantedAccess = Exclude<ConsoleAccess, "locked">;
+export type GrantedAccess = Exclude<ConsoleAccess, "locked" | "bot">;
 
 /**
  * A simulated viewer is the local dev stand-in. The published host sets
@@ -25,24 +24,16 @@ function currentRequest(): Request | null {
   }
 }
 
-/**
- * Console reads and admin writes require a signed-in Cursor viewer or a
- * matching GROKBOT_ADMIN_TOKEN. Anything else is locked and must not touch
- * stored teams, bots, or messages.
- */
-export async function authorizeConsole(
-  adminToken: string | undefined,
-): Promise<GrantedAccess | null> {
+/** The full console is for a signed-in Cursor viewer. Bots use their own join token. */
+export async function authorizeConsole(): Promise<GrantedAccess | null> {
   const request = currentRequest();
-  if (request) {
-    try {
-      const identity = await getIdentity(request);
-      if (trustedViewer(identity)) return "viewer";
-    } catch {
-      /* a failed identity check does not grant access */
-    }
+  if (!request) return null;
+  try {
+    const identity = await getIdentity(request);
+    if (trustedViewer(identity)) return "viewer";
+  } catch {
+    /* a failed identity check does not grant access */
   }
-  if (verifyAdminToken(adminToken)) return "admin";
   return null;
 }
 

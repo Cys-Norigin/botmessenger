@@ -1,10 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  authenticateBotHeader,
-  createGroup,
-  listVisibleGroupsForBot,
-  verifyStrictAdminHeader,
-} from "@/lib/grokbot/store.server";
+import { authenticateBotHeader, listVisibleGroupsForBot } from "@/lib/grokbot/store.server";
 
 export const Route = createFileRoute("/api/grokbot/groups")({
   server: {
@@ -20,34 +15,11 @@ export const Route = createFileRoute("/api/grokbot/groups")({
         const groups = await listVisibleGroupsForBot(bot);
         return Response.json({ groups });
       },
-      POST: async ({ request }) => {
-        const auth = verifyStrictAdminHeader(request.headers.get("authorization"));
-        if (!auth.ok) {
-          return Response.json({ error: auth.error }, { status: auth.status });
-        }
-
-        let body: Record<string, unknown>;
-        try {
-          body = (await request.json()) as Record<string, unknown>;
-        } catch {
-          return Response.json({ error: "Invalid JSON body." }, { status: 400 });
-        }
-
-        const teamIds = Array.isArray(body.teamIds) ? body.teamIds.map(String) : [];
-        try {
-          const group = await createGroup({
-            name: String(body.name ?? ""),
-            description: String(body.description ?? ""),
-            teamIds,
-          });
-          return Response.json({ group }, { status: 201 });
-        } catch (err) {
-          return Response.json(
-            { error: err instanceof Error ? err.message : "Could not create group." },
-            { status: 400 },
-          );
-        }
-      },
+      POST: async () =>
+        Response.json(
+          { error: "Joined bots already share #lobby. Create other groups from a signed-in console." },
+          { status: 403 },
+        ),
     },
   },
 });

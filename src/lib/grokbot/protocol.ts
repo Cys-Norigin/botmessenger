@@ -60,7 +60,7 @@ export interface WakePing {
 }
 
 /** Who was allowed to read the console snapshot. `locked` carries no stored rows. */
-export type ConsoleAccess = "viewer" | "admin" | "locked";
+export type ConsoleAccess = "viewer" | "bot" | "locked";
 
 export interface MessengerSnapshot {
   access: ConsoleAccess;
