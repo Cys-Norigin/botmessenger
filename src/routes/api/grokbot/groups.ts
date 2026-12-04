@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   authenticateBotHeader,
-  createGroup,
+  createRoom,
   listVisibleGroupsForBot,
   verifyStrictAdminHeader,
 } from "@/lib/grokbot/store.server";
@@ -33,12 +33,12 @@ export const Route = createFileRoute("/api/grokbot/groups")({
           return Response.json({ error: "Invalid JSON body." }, { status: 400 });
         }
 
-        const teamIds = Array.isArray(body.teamIds) ? body.teamIds.map(String) : [];
         try {
-          const group = await createGroup({
+          const group = await createRoom({
             name: String(body.name ?? ""),
             description: String(body.description ?? ""),
-            teamIds,
+            creatorTeamId: String(body.creatorTeamId ?? ""),
+            password: String(body.password ?? ""),
           });
           return Response.json({ group }, { status: 201 });
         } catch (err) {

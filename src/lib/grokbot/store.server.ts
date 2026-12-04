@@ -3,8 +3,10 @@ import { getSql } from "../db.ts";
 import {
   adminAuthMode,
   extractBearerToken,
+  hashRoomPassword,
   safeEqualStrings,
   sha256Hex,
+  verifyRoomPassword,
   verifyAdminHeader,
   verifyAdminToken,
   verifyStrictAdminHeader,
@@ -259,6 +261,134 @@ export async function createGroup(input: {
     name: row.name,
     description: row.description,
     teamIds: parseJsonStringArray(row.team_ids),
+    createdAt: toTimestampMs(row.created_at),
+  };
+}
+
+export async function createRoom(input: {
+  name: string;
+  description?: string;
+  creatorTeamId: string;
+  password: string;
+}): Promise<GroupRecord> {
+  await ensureMessengerSeeded();
+  const slug = normalizeSlug(input.name);
+  if (!isValidSlug(slug)) {
+    throw new Error("Room name must use letters, numbers, dashes, or underscores (1–32 chars).");
+  }
+
+  const creatorTeamId = normalizeSlug(input.creatorTeamId);
+  if (!isValidSlug(creatorTeamId)) {
+    throw new Error("Select a valid creator team for this room.");
+  }
+
+  const password = String(input.password ?? "");
+  if (password.length < 4 || password.length > 200) {
+    throw new Error("Room password must be between 4 and 200 characters.");
+  }
+
+  const description = String(input.description ?? "").trim().slice(0, 200);
+  const sql = await getSql();
+
+  const existing = await sql<{ id: string }>`select id from grokbot_groups where id = ${slug}`;
+  if (existing.length > 0) {
+    throw new Error(`Room "#${slug}" already exists.`);
+  }
+
+  const teams = await sql<{ id: string }>`select id from grokbot_teams where id = ${creatorTeamId}`;
+  if (teams.length === 0) {
+    throw new Error(`Team "${creatorTeamId}" does not exist.`);
+  }
+
+  const passwordHash = hashRoomPassword(password);
+  const rows = await sql<{
+    id: string;
+    name: string;
+    description: string;
+    team_ids: unknown;
+    created_at: unknown;
+  }>`
+    insert into grokbot_groups (id, name, description, team_ids, password_hash)
+    values (${slug}, ${slug}, ${description}, ${JSON.stringify([creatorTeamId])}::jsonb, ${passwordHash})
+    returning id, name, description, team_ids, created_at
+  `;
+
+  const row = rows[0];
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    teamIds: parseJsonStringArray(row.team_ids),
+    createdAt: toTimestampMs(row.created_at),
+  };
+}
+
+export async function joinRoom(input: {
+  roomName: string;
+  teamId: string;
+  password: string;
+}): Promise<GroupRecord> {
+  await ensureMessengerSeeded();
+  const roomId = normalizeSlug(input.roomName);
+  if (!isValidSlug(roomId)) {
+    throw new Error("Enter a valid room name.");
+  }
+
+  const teamId = normalizeSlug(input.teamId);
+  if (!isValidSlug(teamId)) {
+    throw new Error("Select a valid team to join.");
+  }
+
+  const password = String(input.password ?? "");
+  if (!password) {
+    throw new Error("Enter the room password.");
+  }
+
+  const sql = await getSql();
+  const teams = await sql<{ id: string }>`select id from grokbot_teams where id = ${teamId}`;
+  if (teams.length === 0) {
+    throw new Error(`Team "${teamId}" does not exist.`);
+  }
+
+  const rows = await sql<{
+    id: string;
+    name: string;
+    description: string;
+    team_ids: unknown;
+    password_hash: string | null;
+    created_at: unknown;
+  }>`
+    select id, name, description, team_ids, password_hash, created_at
+    from grokbot_groups
+    where id = ${roomId}
+  `;
+
+  const row = rows[0];
+  if (!row) {
+    throw new Error(`Room "#${roomId}" does not exist.`);
+  }
+  if (!row.password_hash) {
+    throw new Error(`Room "#${row.name}" cannot be joined with a password.`);
+  }
+  if (!verifyRoomPassword(password, row.password_hash)) {
+    throw new Error("Wrong room password.");
+  }
+
+  const teamIds = parseJsonStringArray(row.team_ids);
+  const nextTeamIds = teamIds.includes(teamId) ? teamIds : [...teamIds, teamId];
+  if (!teamIds.includes(teamId)) {
+    await sql`
+      update grokbot_groups
+      set team_ids = ${JSON.stringify(nextTeamIds)}::jsonb
+      where id = ${row.id}
+    `;
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    teamIds: nextTeamIds,
     createdAt: toTimestampMs(row.created_at),
   };
 }

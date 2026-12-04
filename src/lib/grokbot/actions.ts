@@ -85,6 +85,68 @@ export const createGroupFn = createServerFn({ method: "POST" })
     }
   });
 
+export const createRoomFn = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    return {
+      name: String(raw.name ?? ""),
+      description: String(raw.description ?? ""),
+      creatorTeamId: String(raw.creatorTeamId ?? ""),
+      password: String(raw.password ?? ""),
+      adminToken: typeof raw.adminToken === "string" ? raw.adminToken : undefined,
+    };
+  })
+  .handler(async ({ data }) => {
+    const store = await import("./store.server");
+    if (!store.verifyAdminToken(data.adminToken)) {
+      return { ok: false as const, error: "Valid admin token required." };
+    }
+    try {
+      const room = await store.createRoom({
+        name: data.name,
+        description: data.description,
+        creatorTeamId: data.creatorTeamId,
+        password: data.password,
+      });
+      return { ok: true as const, room };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Could not create room.",
+      };
+    }
+  });
+
+export const joinRoomFn = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    return {
+      roomName: String(raw.roomName ?? ""),
+      teamId: String(raw.teamId ?? ""),
+      password: String(raw.password ?? ""),
+      adminToken: typeof raw.adminToken === "string" ? raw.adminToken : undefined,
+    };
+  })
+  .handler(async ({ data }) => {
+    const store = await import("./store.server");
+    if (!store.verifyAdminToken(data.adminToken)) {
+      return { ok: false as const, error: "Valid admin token required." };
+    }
+    try {
+      const room = await store.joinRoom({
+        roomName: data.roomName,
+        teamId: data.teamId,
+        password: data.password,
+      });
+      return { ok: true as const, room };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Could not join room.",
+      };
+    }
+  });
+
 export const registerBotFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
