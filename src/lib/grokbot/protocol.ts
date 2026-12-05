@@ -59,8 +59,11 @@ export interface WakePing {
   createdAt: number;
 }
 
+/** Who was allowed to read the console snapshot. `locked` carries no stored rows. */
+export type ConsoleAccess = "viewer" | "bot" | "locked";
+
 export interface MessengerSnapshot {
-  adminAuthMode: "token-required" | "open-dev";
+  access: ConsoleAccess;
   teams: TeamRecord[];
   groups: GroupRecord[];
   bots: BotRecord[];

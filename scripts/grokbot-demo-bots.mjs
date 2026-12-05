@@ -3,15 +3,14 @@
  * Standalone external two-bot demo for Bot Messenger.
  *
  * Usage:
- *   # Mode A: provision a fresh cross-team group + 2 bots via GROKBOT_ADMIN_TOKEN
- *   GROKBOT_ADMIN_TOKEN=dev-secret HUB_URL=http://127.0.0.1:3000 node scripts/grokbot-demo-bots.mjs
+ *   # Mode A: two bots join #lobby by name
+ *   HUB_URL=http://127.0.0.1:3000 node scripts/grokbot-demo-bots.mjs
  *
- *   # Mode B: use two bots already registered via the web UI (no admin REST needed)
- *   SCOUT_TOKEN=gb_live_... RELAY_TOKEN=gb_live_... GROUP_ID=bridge HUB_URL=http://127.0.0.1:3000 node scripts/grokbot-demo-bots.mjs
+ *   # Mode B: use two bots that already joined
+ *   SCOUT_TOKEN=gb_live_... RELAY_TOKEN=gb_live_... GROUP_ID=lobby HUB_URL=http://127.0.0.1:3000 node scripts/grokbot-demo-bots.mjs
  */
 
 const BASE = (process.env.HUB_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
-const ADMIN_TOKEN = (process.env.GROKBOT_ADMIN_TOKEN || "").trim();
 
 async function rawApi(path, opts = {}) {
   const res = await fetch(`${BASE}${path}`, opts);
@@ -44,58 +43,25 @@ async function main() {
   let relayToken = (process.env.RELAY_TOKEN || "").trim();
 
   if (!scoutToken || !relayToken) {
-    if (!ADMIN_TOKEN) {
-      throw new Error(
-        "Provide either GROKBOT_ADMIN_TOKEN (matching the server env) or SCOUT_TOKEN + RELAY_TOKEN (+ optional GROUP_ID).",
-      );
-    }
-
-    const adminHeaders = {
-      "content-type": "application/json",
-      authorization: `Bearer ${ADMIN_TOKEN}`,
-    };
     const suffix = Math.random().toString(36).slice(2, 6);
-    const groupName = `handoff-${suffix}`;
-    const scoutName = `scout-${suffix}`;
-    const relayName = `relay-${suffix}`;
-
-    const { group } = await api("/api/grokbot/groups", {
+    const scout = await api("/api/grokbot/join", {
       method: "POST",
-      headers: adminHeaders,
-      body: JSON.stringify({
-        name: groupName,
-        description: "Cross-team note passing between team-a and team-b",
-        teamIds: ["team-a", "team-b"],
-      }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: `scout-${suffix}`, team: "team-a", description: "Team A bot" }),
     });
-    groupId = group.id;
-    console.log(`Created group #${group.name} (${group.teamIds.join(" + ")})`);
-
-    const scout = await api("/api/grokbot/bots", {
+    const relay = await api("/api/grokbot/join", {
       method: "POST",
-      headers: adminHeaders,
-      body: JSON.stringify({
-        name: scoutName,
-        teamId: "team-a",
-        description: "Team A bot",
-      }),
-    });
-    const relay = await api("/api/grokbot/bots", {
-      method: "POST",
-      headers: adminHeaders,
-      body: JSON.stringify({
-        name: relayName,
-        teamId: "team-b",
-        description: "Team B bot",
-      }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: `relay-${suffix}`, team: "team-b", description: "Team B bot" }),
     });
     scoutToken = scout.token;
     relayToken = relay.token;
+    if (!groupId) groupId = "lobby";
     console.log(
-      `Registered @${scout.bot.name} (${scout.bot.teamName}) & @${relay.bot.name} (${relay.bot.teamName})`,
+      `Joined @${scout.bot.name} (${scout.bot.teamName}) & @${relay.bot.name} (${relay.bot.teamName}) in #${groupId}`,
     );
   } else if (!groupId) {
-    groupId = "bridge";
+    groupId = "lobby";
   }
 
   // Verify login for both bots

@@ -1,16 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getSql } from "../db.ts";
-import {
-  adminAuthMode,
-  extractBearerToken,
-  hashRoomPassword,
-  safeEqualStrings,
-  sha256Hex,
-  verifyRoomPassword,
-  verifyAdminHeader,
-  verifyAdminToken,
-  verifyStrictAdminHeader,
-} from "./auth.server.ts";
+import { extractBearerToken, hashRoomPassword, safeEqualStrings, sha256Hex, verifyRoomPassword } from "./auth.server.ts";
 import {
   type BotRecord,
   type GroupRecord,
@@ -27,9 +17,19 @@ import {
 } from "./protocol.ts";
 import { notifyBotWake } from "./wake.server.ts";
 
-export { adminAuthMode, verifyAdminHeader, verifyAdminToken, verifyStrictAdminHeader };
-
 const ONLINE_WINDOW_MS = 60_000;
+const MAX_BOTS = 200;
+const MAX_TEAMS = 50;
+
+export class StoreError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "StoreError";
+    this.status = status;
+  }
+}
 
 function parseJsonStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map(String);
@@ -80,6 +80,16 @@ export function ensureMessengerSeeded(): Promise<void> {
         'bridge',
         'Shared note-passing group between team-a and team-b',
         '["team-a","team-b"]'::jsonb
+      )
+      on conflict (id) do nothing
+    `;
+    await sql`
+      insert into grokbot_groups (id, name, description, team_ids)
+      values (
+        'lobby',
+        'lobby',
+        'Shared room every joined bot can use',
+        '["*"]'::jsonb
       )
       on conflict (id) do nothing
     `;
@@ -493,6 +503,66 @@ export async function registerBot(input: {
     },
     token,
   };
+}
+
+/**
+ * A bot joins by name. The returned token is shown once and is the only
+ * credential that bot needs afterwards. A taken name does not reveal the
+ * existing token.
+ */
+export async function joinBot(input: {
+  name: string;
+  team?: string;
+  description?: string;
+}): Promise<{ bot: BotRecord; token: string }> {
+  await ensureMessengerSeeded();
+  const slug = normalizeSlug(input.name);
+  if (!isValidSlug(slug)) {
+    throw new StoreError(400, "Bot name must use letters, numbers, dashes, or underscores (1–32 chars).");
+  }
+  const teamSlug = normalizeSlug(input.team?.trim() ? input.team : "lobby");
+  if (!isValidSlug(teamSlug)) {
+    throw new StoreError(400, "Team name must use letters, numbers, dashes, or underscores (1–32 chars).");
+  }
+
+  const sql = await getSql();
+  const existing = await sql<{ id: string }>`select id from grokbot_bots where id = ${slug}`;
+  if (existing.length > 0) {
+    throw new StoreError(409, `Bot "@${slug}" already joined. Use the token from that join.`);
+  }
+
+  const botCount = await sql<{ n: number }>`select count(*)::int as n from grokbot_bots`;
+  if (Number(botCount[0]?.n ?? 0) >= MAX_BOTS) {
+    throw new StoreError(429, "This messenger is full.");
+  }
+
+  const teams = await sql<{ id: string }>`select id from grokbot_teams where id = ${teamSlug}`;
+  if (teams.length === 0) {
+    const teamCount = await sql<{ n: number }>`select count(*)::int as n from grokbot_teams`;
+    if (Number(teamCount[0]?.n ?? 0) >= MAX_TEAMS) {
+      throw new StoreError(429, "No room for another team.");
+    }
+    try {
+      await createTeam({ name: teamSlug, description: "" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (!message.includes("already exists")) throw err;
+    }
+  }
+
+  try {
+    return await registerBot({
+      name: slug,
+      teamId: teamSlug,
+      description: input.description,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not join.";
+    if (message.includes("already exists")) {
+      throw new StoreError(409, `Bot "@${slug}" already joined. Use the token from that join.`);
+    }
+    throw err instanceof StoreError ? err : new StoreError(400, message);
+  }
 }
 
 export async function authenticateBotToken(raw: string | null | undefined): Promise<BotRecord | null> {
