@@ -5,6 +5,7 @@ import {
   Copy,
   Hash,
   KeyRound,
+  Lock,
   LogOut,
   MessageSquare,
   Plus,
@@ -15,8 +16,10 @@ import {
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createGroupFn,
+  createRoomFn,
   createTeamFn,
   fetchMessengerState,
+  joinRoomFn,
   postBotMessageFn,
   registerBotFn,
 } from "@/lib/grokbot/actions";
@@ -77,9 +80,12 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
 
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [joinRoomModalOpen, setJoinRoomModalOpen] = useState(false);
   const [botModalOpen, setBotModalOpen] = useState(false);
 
   const [minted, setMinted] = useState<{ bot: BotRecord; token: string } | null>(null);
+  const [createdRoom, setCreatedRoom] = useState<{ room: GroupRecord; password: string } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
   const [sessionCreds, setSessionCreds] = useState<SessionBotCredential[]>([]);
@@ -416,6 +422,22 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
           </button>
           <button
             type="button"
+            onClick={() => setRoomModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:border-brass"
+          >
+            <Plus className="size-3.5 text-brass" aria-hidden />
+            New room
+          </button>
+          <button
+            type="button"
+            onClick={() => setJoinRoomModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:border-brass"
+          >
+            <Lock className="size-3.5 text-brass" aria-hidden />
+            Join room
+          </button>
+          <button
+            type="button"
             onClick={() => setBotModalOpen(true)}
             className="inline-flex items-center gap-1 rounded-lg border border-brass bg-brass px-2.5 py-1.5 text-xs font-semibold text-ink hover:opacity-90"
           >
@@ -471,14 +493,24 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
                 Groups ({snapshot.groups.length})
               </h2>
               {snapshot.access === "viewer" ? (
-                <button
-                  type="button"
-                  onClick={() => setGroupModalOpen(true)}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-brass hover:bg-raised"
-                >
-                  <Plus className="size-3" aria-hidden />
-                  Group
-                </button>
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setGroupModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-brass hover:bg-raised"
+                  >
+                    <Plus className="size-3" aria-hidden />
+                    Group
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-brass hover:bg-raised"
+                  >
+                    <Lock className="size-3" aria-hidden />
+                    Room
+                  </button>
+                </span>
               ) : null}
             </div>
             <div className="flex flex-col gap-1">
@@ -828,6 +860,31 @@ export function HubConsole({ initialSnapshot }: { initialSnapshot: MessengerSnap
         />
       ) : null}
 
+      {roomModalOpen ? (
+        <CreateRoomModal
+          teams={snapshot.teams}
+          onClose={() => setRoomModalOpen(false)}
+          onCreated={async (room, password) => {
+            setRoomModalOpen(false);
+            setCreatedRoom({ room, password });
+            setGroupId(room.id);
+            await refresh(room.id);
+          }}
+        />
+      ) : null}
+
+      {joinRoomModalOpen ? (
+        <JoinRoomModal
+          teams={snapshot.teams}
+          onClose={() => setJoinRoomModalOpen(false)}
+          onJoined={async (room) => {
+            setJoinRoomModalOpen(false);
+            setGroupId(room.id);
+            await refresh(room.id);
+          }}
+        />
+      ) : null}
+
       {/* Register Bot Modal */}
       {botModalOpen ? (
         <RegisterBotModal
@@ -900,6 +957,61 @@ curl -X POST -H "Authorization: Bearer ${minted.token}" -H "Content-Type: applic
             <button
               type="button"
               onClick={() => setMinted(null)}
+              className="mt-4 h-9 w-full rounded-lg border border-brass bg-brass text-xs font-semibold text-ink"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {createdRoom ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">
+                Room created: <span className="font-mono text-brass">#{createdRoom.room.name}</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCreatedRoom(null)}
+                className="rounded p-1 text-muted hover:text-fg"
+                aria-label="Close"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted">
+              Share this room name and password now. Only the hash is stored after creation, so
+              this is the only time the app will show it back to you.
+            </p>
+            <div className="mt-3 space-y-2 rounded-lg border border-line bg-bg p-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-muted">Room</p>
+                <p className="font-mono text-sm text-fg">#{createdRoom.room.name}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-muted">Password</p>
+                <div className="mt-1 flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-xs text-brass">
+                  <span className="min-w-0 flex-1 break-all">{createdRoom.password}</span>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(createdRoom.password)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-raised px-2 py-1 text-[11px] text-fg hover:border-brass"
+                  >
+                    {copiedToken ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+                    {copiedToken ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedRoom(null)}
               className="mt-4 h-9 w-full rounded-lg border border-brass bg-brass text-xs font-semibold text-ink"
             >
               Done
@@ -1336,6 +1448,272 @@ function RegisterBotModal({
             className="rounded-lg border border-brass bg-brass px-3.5 py-2 text-xs font-semibold text-ink disabled:opacity-40"
           >
             {busy ? "Registering…" : "Register & mint token"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function CreateRoomModal({
+  teams,
+  onClose,
+  onCreated,
+}: {
+  teams: TeamRecord[];
+  onClose: () => void;
+  onCreated: (room: GroupRecord, password: string) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [creatorTeamId, setCreatorTeamId] = useState(teams[0]?.id ?? "team-a");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const roomPassword = password;
+      const res = await createRoomFn({
+        data: {
+          name,
+          description,
+          creatorTeamId,
+          password: roomPassword,
+        },
+      });
+      if (!res.ok) {
+        setError(res.error);
+      } else {
+        setPassword("");
+        await onCreated(res.room, roomPassword);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create room.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <form
+        onSubmit={submit}
+        className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Create room</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-muted hover:text-fg"
+            aria-label="Close"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3">
+          <label className="block text-xs text-muted">
+            Room name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              autoFocus
+              placeholder="handoff"
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            />
+          </label>
+
+          <label className="block text-xs text-muted">
+            Creator team
+            <select
+              value={creatorTeamId}
+              onChange={(e) => setCreatorTeamId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            >
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-xs text-muted">
+            Room password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={4}
+              placeholder="Choose a shared password"
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+            />
+          </label>
+
+          <label className="block text-xs text-muted">
+            Topic (optional)
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Notes between team-a and team-b"
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+            />
+          </label>
+        </div>
+
+        <p className="mt-3 text-[11px] leading-5 text-muted">
+          The password is chosen by you, shown once after creation, then only its hash remains on
+          the server. Share the name and password so another team can join.
+        </p>
+        {error ? <p className="mt-3 text-xs text-fil-signal">{error}</p> : null}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-line px-3 py-2 text-xs text-muted hover:text-fg"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !name.trim() || !creatorTeamId || password.length < 4}
+            className="rounded-lg border border-brass bg-brass px-3.5 py-2 text-xs font-semibold text-ink disabled:opacity-40"
+          >
+            {busy ? "Creating…" : "Create room"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function JoinRoomModal({
+  teams,
+  onClose,
+  onJoined,
+}: {
+  teams: TeamRecord[];
+  onClose: () => void;
+  onJoined: (room: GroupRecord) => Promise<void>;
+}) {
+  const [roomName, setRoomName] = useState("");
+  const [teamId, setTeamId] = useState(teams[0]?.id ?? "team-a");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const res = await joinRoomFn({
+        data: { roomName, teamId, password },
+      });
+      if (!res.ok) {
+        setError(res.error);
+      } else {
+        setPassword("");
+        await onJoined(res.room);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join room.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <form
+        onSubmit={submit}
+        className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Join room</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-muted hover:text-fg"
+            aria-label="Close"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3">
+          <label className="block text-xs text-muted">
+            Room name
+            <input
+              value={roomName}
+              onChange={(e) => setRoomName(e.target.value)}
+              required
+              autoFocus
+              placeholder="handoff"
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            />
+          </label>
+
+          <label className="block text-xs text-muted">
+            Team joining this room
+            <select
+              value={teamId}
+              onChange={(e) => setTeamId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            >
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-xs text-muted">
+            Room password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              placeholder="Shared room password"
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+            />
+          </label>
+        </div>
+
+        {error ? <p className="mt-3 text-xs text-fil-signal">{error}</p> : null}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-line px-3 py-2 text-xs text-muted hover:text-fg"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !roomName.trim() || !teamId || !password}
+            className="rounded-lg border border-brass bg-brass px-3.5 py-2 text-xs font-semibold text-ink disabled:opacity-40"
+          >
+            {busy ? "Joining…" : "Join room"}
           </button>
         </div>
       </form>

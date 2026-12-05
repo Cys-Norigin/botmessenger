@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getSql } from "../db.ts";
-import { sha256Hex } from "./auth.server.ts";
+import { sha256Hex, verifyRoomPassword } from "./auth.server.ts";
 import {
   ackBotPing,
   authenticateBotToken,
-  createGroup,
+  createRoom,
   createTeam,
   getGroupMessagesForBot,
   joinBot,
+  joinRoom,
   listVisibleBotsForBot,
   listVisibleGroupsForBot,
   listVisibleTeamsForBot,
@@ -60,13 +61,55 @@ test("waitForBotWake returns false on timeout when no ping arrives", async () =>
   assert.equal(woke, false);
 });
 
+test("room creation stores only a password hash and joining enforces the shared password", async () => {
+  await createTeam({ name: "team-d", description: "Room creator team" });
+  await createTeam({ name: "team-e", description: "Room joiner team" });
+
+  const password = "handoff-secret-42";
+  const room = await createRoom({
+    name: "secret-room",
+    description: "Shared only by password",
+    creatorTeamId: "team-d",
+    password,
+  });
+  assert.deepEqual(room.teamIds, ["team-d"]);
+
+  const sql = await getSql();
+  const stored = await sql<{ password_hash: string | null }>`
+    select password_hash from grokbot_groups where id = ${room.id}
+  `;
+  assert.ok(stored[0]?.password_hash);
+  assert.notEqual(stored[0]?.password_hash, password);
+  assert.equal(verifyRoomPassword(password, stored[0]!.password_hash!), true);
+
+  await assert.rejects(
+    () => joinRoom({ roomName: room.id, teamId: "team-e", password: "wrong-password" }),
+    /Wrong room password/,
+  );
+
+  const joined = await joinRoom({
+    roomName: room.id,
+    teamId: "team-e",
+    password,
+  });
+  assert.deepEqual(joined.teamIds, ["team-d", "team-e"]);
+});
+
 test("store enforces hashed gb_live_ bearer auth, cross-team isolation, and durable @ping queue", async () => {
   await createTeam({ name: "team-c", description: "Isolated team" });
-  const group = await createGroup({
+  const password = "pair-chat-pass";
+  const group = await createRoom({
     name: "pair-chat",
-    description: "team-a and team-b only",
-    teamIds: ["team-a", "team-b"],
+    description: "team-a creates the room",
+    creatorTeamId: "team-a",
+    password,
   });
+  const joined = await joinRoom({
+    roomName: group.id,
+    teamId: "team-b",
+    password,
+  });
+  assert.deepEqual(joined.teamIds, ["team-a", "team-b"]);
 
   const scout = await registerBot({ name: "scout-t", teamId: "team-a" });
   const relay = await registerBot({ name: "relay-t", teamId: "team-b" });
@@ -92,7 +135,7 @@ test("store enforces hashed gb_live_ bearer auth, cross-team isolation, and dura
   assert.equal(authedRelay?.id, "relay-t");
   assert.equal(authedOutsider?.id, "outsider-t");
 
-  // #lobby is open to every team. Private groups stay closed.
+  // #lobby is open to every team. Password rooms stay closed until a team joins.
   assert.deepEqual(
     (await listVisibleGroupsForBot(authedOutsider!)).map((g) => g.id),
     ["lobby"],

@@ -7,6 +7,10 @@ function readBotToken(raw: unknown): string | undefined {
   return trimmed || undefined;
 }
 
+function clip(value: unknown, max: number): string {
+  return String(value ?? "").slice(0, max);
+}
+
 async function snapshotForBot(bot: BotRecord, groupId: string): Promise<MessengerSnapshot> {
   const store = await import("./store.server");
   const [teams, groups, bots] = await Promise.all([
@@ -69,8 +73,8 @@ export const createTeamFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     return {
-      name: String(raw.name ?? "").slice(0, 80),
-      description: String(raw.description ?? "").slice(0, 200),
+      name: clip(raw.name, 80),
+      description: clip(raw.description, 200),
     };
   })
   .handler(async ({ data }) => {
@@ -98,8 +102,8 @@ export const createGroupFn = createServerFn({ method: "POST" })
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     const teamIds = Array.isArray(raw.teamIds) ? raw.teamIds.slice(0, 32).map((id) => String(id).slice(0, 64)) : [];
     return {
-      name: String(raw.name ?? "").slice(0, 80),
-      description: String(raw.description ?? "").slice(0, 200),
+      name: clip(raw.name, 80),
+      description: clip(raw.description, 200),
       teamIds,
     };
   })
@@ -124,13 +128,75 @@ export const createGroupFn = createServerFn({ method: "POST" })
     }
   });
 
+export const createRoomFn = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    return {
+      name: clip(raw.name, 80),
+      description: clip(raw.description, 200),
+      creatorTeamId: clip(raw.creatorTeamId, 64),
+      password: clip(raw.password, 200),
+    };
+  })
+  .handler(async ({ data }) => {
+    const auth = await import("./console-auth.server");
+    if (!(await auth.authorizeConsole())) {
+      return { ok: false as const, error: signInError };
+    }
+    const store = await import("./store.server");
+    try {
+      const room = await store.createRoom({
+        name: data.name,
+        description: data.description,
+        creatorTeamId: data.creatorTeamId,
+        password: data.password,
+      });
+      return { ok: true as const, room };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Could not create room.",
+      };
+    }
+  });
+
+export const joinRoomFn = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+    return {
+      roomName: clip(raw.roomName, 64),
+      teamId: clip(raw.teamId, 64),
+      password: clip(raw.password, 200),
+    };
+  })
+  .handler(async ({ data }) => {
+    const auth = await import("./console-auth.server");
+    if (!(await auth.authorizeConsole())) {
+      return { ok: false as const, error: signInError };
+    }
+    const store = await import("./store.server");
+    try {
+      const room = await store.joinRoom({
+        roomName: data.roomName,
+        teamId: data.teamId,
+        password: data.password,
+      });
+      return { ok: true as const, room };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Could not join room.",
+      };
+    }
+  });
+
 export const registerBotFn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
     return {
-      name: String(raw.name ?? "").slice(0, 80),
-      teamId: String(raw.teamId ?? "").slice(0, 64),
-      description: String(raw.description ?? "").slice(0, 200),
+      name: clip(raw.name, 80),
+      teamId: clip(raw.teamId, 64),
+      description: clip(raw.description, 200),
     };
   })
   .handler(async ({ data }) => {
